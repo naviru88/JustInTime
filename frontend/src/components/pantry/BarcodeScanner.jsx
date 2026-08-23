@@ -18,6 +18,7 @@ const HINTS = new Map([
       BarcodeFormat.EAN_8,
       BarcodeFormat.UPC_A,
       BarcodeFormat.UPC_E,
+      BarcodeFormat.CODE_128,
     ],
   ],
 ]);
@@ -226,6 +227,7 @@ export default function BarcodeScanner({ onDetect, onDetectBatch, onClose }) {
             ref={photoInputRef}
             type="file"
             accept="image/*"
+            capture="environment"
             multiple
             onChange={handlePhotoPick}
             hidden
