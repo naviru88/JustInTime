@@ -81,7 +81,7 @@ export default function PantryItemForm({ onAdd, onBarcodeBatch, onPhotoScan }) {
       }
 
       if (!result.found) {
-        setLookupStatus(result.lookupUnavailable ? "error" : "not-found");
+        setLookupStatus("not-found");
         return;
       }
 
@@ -231,10 +231,10 @@ export default function PantryItemForm({ onAdd, onBarcodeBatch, onPhotoScan }) {
 
       {lookupStatus && (
         <p className={`scan-status scan-status-${lookupStatus}`}>
-          {lookupStatus === "loading" && "Looking up product..."}
-          {lookupStatus === "not-found" && "No match for that barcode — fill in the details manually."}
+          {lookupStatus === "loading" && "Checking your saved products..."}
+          {lookupStatus === "not-found" && `Barcode ${barcode} is new to your saved products. Enter its details to remember it.`}
           {lookupStatus === "error" &&
-            "Product lookup is unavailable — fill in the details manually or try again."}
+            "Couldn't check saved products. The scan is kept; enter the details manually."}
         </p>
       )}
 

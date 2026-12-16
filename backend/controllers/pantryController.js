@@ -1,10 +1,15 @@
 import PantryItem from "../models/PantryItem.js";
 import { estimateShelfLifeDays, expiryDateFromToday } from "../services/shelfLifeEstimator.js";
+import {
+  buildBarcodeLookupResult,
+  findSavedBarcodeProduct,
+  isValidBarcode,
+  saveBarcodeProduct,
+} from "../services/barcodeCatalog.js";
 import { identifyPantryItemsFromPhotos } from "../services/visionService.js";
 
 const MAX_BATCH_ITEMS = 50;
 const VALID_SOURCES = new Set(["manual", "barcode", "image"]);
-const KNOWN_UNITS = ["kg", "g", "mg", "l", "ml", "cl", "lb", "lbs", "oz", "fl oz", "ct", "pcs"];
 
 const normalizePantryItem = (input, userId) => {
   if (!input || typeof input !== "object" || !String(input.name || "").trim()) {
@@ -37,19 +42,6 @@ const normalizePantryItem = (input, userId) => {
   };
 };
 
-const parseQuantity = (quantityText) => {
-  if (typeof quantityText !== "string" || !quantityText) return { amount: null, unit: "" };
-  const matches = [...quantityText.matchAll(/([\d.,]+)\s*([a-zA-Zµ]+)/g)];
-  for (const [, rawAmount, rawUnit] of matches) {
-    const unit = rawUnit.toLowerCase();
-    if (KNOWN_UNITS.includes(unit)) {
-      const amount = parseFloat(rawAmount.replace(",", "."));
-      if (!Number.isNaN(amount)) return { amount, unit };
-    }
-  }
-  return { amount: null, unit: "" };
-};
-
 export const getPantryItems = async (req, res, next) => {
   try {
     const items = await PantryItem.find({ user: req.user._id }).sort({ expiryDate: 1 });
@@ -64,6 +56,7 @@ export const addPantryItem = async (req, res, next) => {
     const normalized = normalizePantryItem(req.body, req.user._id);
     if (normalized.error) return res.status(400).json({ message: normalized.error });
     const item = await PantryItem.create(normalized.value);
+    await saveBarcodeProduct(req.user._id, normalized.value);
     res.status(201).json(item);
   } catch (err) {
     next(err);
@@ -90,6 +83,7 @@ export const addPantryItems = async (req, res, next) => {
       }
       try {
         const created = await PantryItem.create(normalized.value);
+        await saveBarcodeProduct(req.user._id, normalized.value);
         results.success.push(created);
       } catch (dbErr) {
         results.failed.push({ item, error: "Database rejected this item." });
@@ -109,59 +103,25 @@ export const addPantryItems = async (req, res, next) => {
 export const lookupBarcode = async (req, res, next) => {
   try {
     const barcode = String(req.params.barcode || req.body?.barcode || "").trim();
-    if (!/^(?:\d{8}|\d{12}|\d{13}|\d{14})$/.test(barcode)) {
+    if (!isValidBarcode(barcode)) {
       return res.status(400).json({ message: "Enter a valid 8, 12, 13, or 14 digit food barcode." });
     }
 
-    const controller = new AbortController();
-    const timeout = setTimeout(() => controller.abort(), 5000);
-
-    let payload;
-    try {
-      const response = await fetch(
-        `https://world.openfoodfacts.org/api/v2/product/${barcode}.json?fields=product_name,quantity,brands,categories_tags`,
-        {
-          signal: controller.signal,
-          headers: { "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36" },
-        }
-      );
-      
-      if (!response.ok) {
-        return res.json({ found: false, barcode, lookupUnavailable: true });
+    let product = await findSavedBarcodeProduct(req.user._id, barcode);
+    if (!product) {
+      const previousItem = await PantryItem.findOne({ user: req.user._id, barcode }).sort({ updatedAt: -1 });
+      if (previousItem) {
+        product = {
+          name: previousItem.name,
+          category: previousItem.category,
+        };
+        await saveBarcodeProduct(req.user._id, { ...product, barcode });
       }
-      payload = await response.json();
-    } catch (err) {
-      throw err;
-    } finally {
-      clearTimeout(timeout);
     }
 
-    if (!payload || payload.status !== 1 || !payload.product?.product_name) {
-      return res.json({ found: false, barcode });
-    }
-
-    const { product_name, quantity, brands, categories_tags } = payload.product;
-    const { amount, unit } = parseQuantity(quantity);
-    const shelfLifeDays = estimateShelfLifeDays(categories_tags, product_name);
-    const expiryDate = expiryDateFromToday(shelfLifeDays, req.body?.today);
-
-    res.json({
-      found: true,
-      barcode,
-      name: typeof brands === "string" && brands.trim() ? `${product_name} (${brands.split(",")[0].trim()})` : product_name,
-      quantity: amount ?? 1,
-      unit,
-      expiryDate,
-      expiryDateEstimated: true,
-      category: categories_tags?.[0]?.replace("en:", "") || "pantry",
-    });
+    res.json(buildBarcodeLookupResult(barcode, product, req.body?.today));
   } catch (err) {
-    return res.json({
-      found: false,
-      barcode: String(req.params.barcode || req.body?.barcode || ""),
-      lookupUnavailable: true,
-      timedOut: err.name === "AbortError",
-    });
+    next(err);
   }
 };
 
@@ -215,6 +175,13 @@ export const updatePantryItem = async (req, res, next) => {
       { new: true, runValidators: true }
     );
     if (!item) return res.status(404).json({ message: "Item not found" });
+    if (item.barcode) {
+      await saveBarcodeProduct(req.user._id, {
+        barcode: item.barcode,
+        name: updates.name || item.name,
+        category: updates.category || item.category,
+      });
+    }
     res.json(item);
   } catch (err) {
     next(err);

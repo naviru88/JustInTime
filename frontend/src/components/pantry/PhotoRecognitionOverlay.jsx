@@ -16,6 +16,7 @@ export default function PhotoRecognitionOverlay({ items, onAddSelected, onClose,
       category: item.category || "",
       confidence: item.confidence,
       source: item.source || "image",
+      barcode: item.barcode || null,
     }))
   );
 
@@ -39,6 +40,7 @@ export default function PhotoRecognitionOverlay({ items, onAddSelected, onClose,
         category: r.category,
         confidence: r.confidence,
         source: r.source,
+        barcode: r.barcode,
       }));
     if (selected.length > 0) onAddSelected(selected);
   };
@@ -120,8 +122,9 @@ export default function PhotoRecognitionOverlay({ items, onAddSelected, onClose,
         )}
 
         <p className="photo-recognition-note">
-          Names and quantities are visual estimates. Dates are read only when clearly visible;
-          otherwise a rough shelf-life estimate is shown. Check packages before adding.
+          {rows.some((row) => row.source === "barcode")
+            ? "Add a name for each new barcode. It will be saved to your private product catalog for future scans."
+            : "Names and quantities are visual estimates. Dates are read only when clearly visible; otherwise a rough shelf-life estimate is shown. Check packages before adding."}
         </p>
 
         <div className="scan-result-actions">

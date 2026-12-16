@@ -68,22 +68,17 @@ export default function PantryPage() {
     try {
       const results = await Promise.all(codes.map((code) => lookupBarcode(code)));
       const validItems = results
-        .filter((r) => r.found)
         .map((r) => ({
-          name: r.name,
+          name: r.found ? r.name : "",
           quantity: r.quantity ?? 1,
           unit: r.unit || "",
           expiryDate: r.expiryDate || null,
-          expiryDateEstimated: true,
+          expiryDateEstimated: r.found ? true : null,
           category: r.category || "pantry",
           confidence: 1.0,
           source: "barcode",
+          barcode: r.barcode,
         }));
-
-      if (validItems.length === 0) {
-        setError("None of those barcodes matched a product. Try adding them manually.");
-        return;
-      }
       setPendingScanItems(validItems);
     } catch {
       setError("Barcode lookup failed. Please try again.");

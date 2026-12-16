@@ -80,9 +80,7 @@ export const identifyPantryItemsFromPhotos = async (photos) => {
   if (process.env.OPENROUTER_SITE_NAME) headers["X-Title"] = process.env.OPENROUTER_SITE_NAME;
 
   const controller = new AbortController();
-  // Vision models are typically slower than text-only completions — stay
-  // comfortably under the 60s maxDuration set in vercel.json.
-  const timeout = setTimeout(() => controller.abort(), 50000);
+  const timeout = setTimeout(() => controller.abort(), 30000);
 
   let payload;
   try {
@@ -110,8 +108,7 @@ export const identifyPantryItemsFromPhotos = async (photos) => {
     });
 
     if (!response.ok) {
-      const errBody = await response.text().catch(() => "");
-      const err = new Error(`OpenRouter vision request failed (${response.status}): ${errBody.slice(0, 300)}`);
+      const err = new Error(`OpenRouter vision request failed (${response.status}).`);
       err.code = "OPENROUTER_REQUEST_FAILED";
       throw err;
     }

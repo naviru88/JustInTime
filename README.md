@@ -82,10 +82,12 @@ for the current free list and set `OPENROUTER_MODEL` to that ID.
 
 ## Scanning and expiry dates
 
-- Barcode scanning reads UPC/EAN food barcodes and looks products up in Open
-  Food Facts. Product databases do not contain an item's printed expiry date,
-  so the app shows a category-based shelf-life estimate. Verify the package
-  and correct the date when you know it.
+- Barcode scanning reads UPC/EAN food barcodes entirely on-device. Product
+  names are resolved from a private catalog for each account; the first time
+  an account scans a product, enter its details and the app remembers that
+  barcode for future scans. No barcode data is sent to a third-party service.
+  The app shows a category-based shelf-life estimate, not the package's
+  printed expiry date. Verify the package and correct the date when you know it.
 - Pantry-photo recognition identifies food and estimates visible quantities.
   It reads a printed date only when it is clearly visible; otherwise it uses
   a rough shelf-life estimate. Results are editable and reviewed before saving.

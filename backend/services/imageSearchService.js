@@ -1,8 +1,7 @@
 // Finds a freely-reusable stock photo for a recipe via Openverse
 // (openverse.org) — a search engine over openly-licensed images. No API key
 // required, which keeps this consistent with the rest of the app's "free
-// tier" services (Open Food Facts for barcode lookups, OpenRouter's free
-// router for recipe generation).
+// tier" services (OpenRouter's free router for recipe generation).
 const OPENVERSE_SEARCH_ENDPOINT = "https://api.openverse.org/v1/images/";
 
 // Deliberately NOT using the search result's own `url`/`thumbnail` fields —
