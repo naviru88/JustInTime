@@ -1,6 +1,14 @@
 import { useEffect, useRef, useState } from "react";
 import { BrowserMultiFormatReader } from "@zxing/browser";
 import { BarcodeFormat, DecodeHintType, NotFoundException } from "@zxing/library";
+import { prepareZXingModule, readBarcodes } from "zxing-wasm/reader";
+import zxingWasmUrl from "zxing-wasm/reader/zxing_reader.wasm?url";
+
+prepareZXingModule({
+  overrides: {
+    locateFile: (path, prefix) => (path.endsWith(".wasm") ? zxingWasmUrl : `${prefix}${path}`),
+  },
+});
 
 // Camera-based barcode scanner. Both live scanning AND decoding an uploaded
 // photo use zxing-js (a pure-JS decoder working off a canvas), not the
@@ -97,88 +105,15 @@ export default function BarcodeScanner({ onDetect, onDetectBatch, onClose }) {
 
   // Decodes one image file to a barcode string, or null if none was found.
   const decodePhoto = async (file) => {
-    const url = URL.createObjectURL(file);
-    try {
-      const image = new Image();
-      const loaded = new Promise((resolve, reject) => {
-        image.onload = resolve;
-        image.onerror = reject;
-      });
-      image.src = url;
-      await loaded;
-
-      // Product photos are frequently downscaled or have the barcode off-center.
-      const maxDimension = 1800;
-      const scale = Math.min(1, maxDimension / Math.max(image.naturalWidth, image.naturalHeight));
-      const canvas = document.createElement("canvas");
-      canvas.width = Math.max(1, Math.round(image.naturalWidth * scale));
-      canvas.height = Math.max(1, Math.round(image.naturalHeight * scale));
-      const context = canvas.getContext("2d", { willReadFrequently: true });
-      context.drawImage(image, 0, 0, canvas.width, canvas.height);
-
-      if (typeof globalThis.BarcodeDetector === "function") {
-        try {
-          const detector = new globalThis.BarcodeDetector();
-          const results = await detector.detect(canvas);
-          if (results.length) return results[0].rawValue;
-        } catch {
-          // Use ZXing when the browser API or image format is unsupported.
-        }
-      }
-
-      const reader = getZxingReader();
-      const candidates = [canvas];
-      for (const angle of [90, 180, 270]) {
-        const rotatedCanvas = document.createElement("canvas");
-        const sideways = angle === 90 || angle === 270;
-        rotatedCanvas.width = sideways ? canvas.height : canvas.width;
-        rotatedCanvas.height = sideways ? canvas.width : canvas.height;
-        const rotatedContext = rotatedCanvas.getContext("2d", { willReadFrequently: true });
-        rotatedContext.translate(rotatedCanvas.width / 2, rotatedCanvas.height / 2);
-        rotatedContext.rotate((angle * Math.PI) / 180);
-        rotatedContext.drawImage(canvas, -canvas.width / 2, -canvas.height / 2);
-        candidates.push(rotatedCanvas);
-      }
-
-      const tileWidth = Math.ceil(canvas.width * 0.65);
-      const tileHeight = Math.ceil(canvas.height * 0.65);
-      for (const x of [0, canvas.width - tileWidth]) {
-        for (const y of [0, canvas.height - tileHeight]) {
-          const tile = document.createElement("canvas");
-          const tileScale = Math.min(2, maxDimension / Math.max(tileWidth, tileHeight));
-          tile.width = Math.ceil(tileWidth * tileScale);
-          tile.height = Math.ceil(tileHeight * tileScale);
-          tile.getContext("2d", { willReadFrequently: true }).drawImage(
-            canvas,
-            x,
-            y,
-            tileWidth,
-            tileHeight,
-            0,
-            0,
-            tile.width,
-            tile.height
-          );
-          candidates.push(tile);
-        }
-      }
-
-      for (const candidate of candidates) {
-        try {
-          const result = await reader.decodeFromCanvas(candidate);
-          return result.getText();
-        } catch (error) {
-          if (!(error instanceof NotFoundException)) throw error;
-        }
-      }
-
-      return null;
-    } catch (err) {
-      if (err instanceof NotFoundException) return null;
-      throw err;
-    } finally {
-      URL.revokeObjectURL(url);
-    }
+    const results = await readBarcodes(file, {
+      formats: ["EAN13", "EAN8", "UPCA", "UPCE", "Code128", "Code39", "Code93", "Codabar", "ITF"],
+      tryHarder: true,
+      tryRotate: true,
+      tryInvert: true,
+      tryDownscale: true,
+      maxNumberOfSymbols: 1,
+    });
+    return results.find((result) => result.isValid)?.text || null;
   };
 
   const handleManualSubmit = (e) => {
