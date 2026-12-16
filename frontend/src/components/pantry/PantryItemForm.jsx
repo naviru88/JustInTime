@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import BarcodeScanner from "./BarcodeScanner.jsx";
+import ScanResultOverlay from "./ScanResultOverlay.jsx";
 import { lookupBarcode, recognizePantryPhotos } from "../../services/api.js";
 
 export default function PantryItemForm({ onAdd, onBarcodeBatch, onPhotoScan }) {
@@ -9,6 +10,7 @@ export default function PantryItemForm({ onAdd, onBarcodeBatch, onPhotoScan }) {
   const [expiryDate, setExpiryDate] = useState("");
   const [expiryDateEstimated, setExpiryDateEstimated] = useState(false);
   const [barcode, setBarcode] = useState(null);
+  const [category, setCategory] = useState("");
 
   const photoInputRef = useRef(null);
   const cameraPhotoInputRef = useRef(null);
@@ -21,6 +23,7 @@ export default function PantryItemForm({ onAdd, onBarcodeBatch, onPhotoScan }) {
   const [batchStatus, setBatchStatus] = useState(null);
   const [recognizing, setRecognizing] = useState(false);
   const [savingManual, setSavingManual] = useState(false);
+  const [scanResult, setScanResult] = useState(null);
 
   useEffect(() => {
     if (!menuOpen) return undefined;
@@ -38,6 +41,7 @@ export default function PantryItemForm({ onAdd, onBarcodeBatch, onPhotoScan }) {
     setExpiryDate("");
     setExpiryDateEstimated(false);
     setBarcode(null);
+    setCategory("");
     setLookupStatus(null);
   };
 
@@ -52,6 +56,7 @@ export default function PantryItemForm({ onAdd, onBarcodeBatch, onPhotoScan }) {
       expiryDate: expiryDate || null,
       expiryDateEstimated: expiryDate ? expiryDateEstimated : null,
       barcode,
+      category,
     };
     setSavingManual(true);
     try {
@@ -75,23 +80,62 @@ export default function PantryItemForm({ onAdd, onBarcodeBatch, onPhotoScan }) {
       let result;
       try {
         result = await lookupBarcode(code);
-      } catch {
+      } catch (error) {
+        if (error.response?.status === 400) {
+          setLookupStatus("invalid");
+          return;
+        }
         setLookupStatus("error");
         return;
       }
 
       if (!result.found) {
-        setLookupStatus("not-found");
+        setLookupStatus(result.catalogUnavailable ? "catalog-unavailable" : "not-found");
         return;
       }
 
       setLookupStatus(null);
-      if (onBarcodeBatch) {
-        onBarcodeBatch([code]);
-      }
+      setScanResult({ ...result, estimatedExpiry: result.expiryDateEstimated });
     },
-    [onBarcodeBatch]
+    []
   );
+
+  const handleAddScannedProduct = async () => {
+    if (!scanResult || savingManual) return;
+    setSavingManual(true);
+    try {
+      await onAdd({
+        name: scanResult.name,
+        quantity: scanResult.quantity ?? 1,
+        unit: scanResult.unit || "",
+        expiryDate: scanResult.expiryDate || null,
+        expiryDateEstimated: scanResult.expiryDate ? scanResult.expiryDateEstimated : null,
+        barcode: scanResult.barcode,
+        category: scanResult.category || "pantry",
+        source: "barcode",
+      });
+      const addedName = scanResult.name;
+      setScanResult(null);
+      resetForm();
+      setBatchStatus(`Added ${addedName} to your pantry.`);
+    } catch {
+      setBatchStatus("The scanned product couldn't be saved. Check your connection and try again.");
+    } finally {
+      setSavingManual(false);
+    }
+  };
+
+  const handleEditScannedProduct = () => {
+    if (!scanResult) return;
+    setName(scanResult.name);
+    setQuantity(String(scanResult.quantity ?? 1));
+    setUnit(scanResult.unit || "");
+    setExpiryDate(scanResult.expiryDate || "");
+    setExpiryDateEstimated(scanResult.expiryDateEstimated === true);
+    setBarcode(scanResult.barcode);
+    setCategory(scanResult.category || "");
+    setScanResult(null);
+  };
 
   const handleDetectedBatch = useCallback(
     async (codes) => {
@@ -231,10 +275,12 @@ export default function PantryItemForm({ onAdd, onBarcodeBatch, onPhotoScan }) {
 
       {lookupStatus && (
         <p className={`scan-status scan-status-${lookupStatus}`}>
-          {lookupStatus === "loading" && "Checking your saved products..."}
-          {lookupStatus === "not-found" && `Barcode ${barcode} is new to your saved products. Enter its details to remember it.`}
+          {lookupStatus === "loading" && "Looking up product details..."}
+          {lookupStatus === "invalid" && `Barcode ${barcode} failed its check digit. Try scanning it again or enter the number manually.`}
+          {lookupStatus === "not-found" && `No product details found for barcode ${barcode}. Enter its details once to remember it.`}
+          {lookupStatus === "catalog-unavailable" && "The product catalog couldn't be reached. You can enter the details now and scan it again later."}
           {lookupStatus === "error" &&
-            "Couldn't check saved products. The scan is kept; enter the details manually."}
+            "Couldn't look up this product. The scan is kept; you can enter its details manually."}
         </p>
       )}
 
@@ -245,6 +291,16 @@ export default function PantryItemForm({ onAdd, onBarcodeBatch, onPhotoScan }) {
           onDetect={handleDetected}
           onDetectBatch={handleDetectedBatch}
           onClose={() => setScannerOpen(false)}
+        />
+      )}
+
+      {scanResult && (
+        <ScanResultOverlay
+          product={scanResult}
+          onAdd={handleAddScannedProduct}
+          onEditManually={handleEditScannedProduct}
+          onClose={() => setScanResult(null)}
+          adding={savingManual}
         />
       )}
     </>

@@ -3,15 +3,17 @@ import { test } from "node:test";
 import {
   buildBarcodeLookupResult,
   isValidBarcode,
+  normalizeOpenFoodFactsProduct,
 } from "../services/barcodeCatalog.js";
 
 test("accepts supported UPC and EAN barcode lengths only", () => {
-  for (const barcode of ["12345670", "123456789012", "1234567890123", "12345678901234"]) {
+  for (const barcode of ["96385074", "614141000036", "4006381333931", "10012345000017"]) {
     assert.equal(isValidBarcode(barcode), true);
   }
   for (const barcode of ["1234567", "123456789", "123456789012345", "abcdefgh1234"]) {
     assert.equal(isValidBarcode(barcode), false);
   }
+  assert.equal(isValidBarcode("4792090200210"), false);
 });
 
 test("unknown barcodes return a local catalog miss", () => {
@@ -19,6 +21,37 @@ test("unknown barcodes return a local catalog miss", () => {
     found: false,
     barcode: "123456789012",
   });
+});
+
+test("Open Food Facts products are normalized for pantry lookup", () => {
+  assert.deepEqual(
+    normalizeOpenFoodFactsProduct({
+      status: 1,
+      product: {
+        product_name: "Example Oat Drink",
+        product_name_en: "Oat Drink",
+        categories_tags: ["en:plant-based-foods", "en:beverages"],
+        image_front_small_url: "https://images.example.test/oat-drink.jpg",
+      },
+    }),
+    {
+      name: "Oat Drink",
+      category: "plant based foods, beverages",
+      imageUrl: "https://images.example.test/oat-drink.jpg",
+    }
+  );
+  assert.equal(normalizeOpenFoodFactsProduct({ status: 0, product: {} }), null);
+  assert.equal(normalizeOpenFoodFactsProduct({ status: 1, product: {} }), null);
+});
+
+test("barcode lookup results retain a recognized product image", () => {
+  const result = buildBarcodeLookupResult(
+    "123456789012",
+    { name: "oat drink", category: "beverages", imageUrl: "https://images.example.test/oat.jpg" },
+    "2026-12-16"
+  );
+  assert.equal(result.found, true);
+  assert.equal(result.imageUrl, "https://images.example.test/oat.jpg");
 });
 
 test("saved products return details and a category-based expiry estimate", () => {

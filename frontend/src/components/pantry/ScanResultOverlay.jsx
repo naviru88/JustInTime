@@ -1,7 +1,7 @@
 // Shown right after a barcode lookup succeeds. Lets the person add the item
 // straight from the scan with no manual typing, or fall through to the form
 // if they want to tweak something first.
-export default function ScanResultOverlay({ product, onAdd, onEditManually, onClose }) {
+export default function ScanResultOverlay({ product, onAdd, onEditManually, onClose, adding = false }) {
   const { name, quantity, unit, expiryDate, estimatedExpiry, imageUrl } = product;
 
   return (
@@ -39,8 +39,8 @@ export default function ScanResultOverlay({ product, onAdd, onEditManually, onCl
           <button type="button" className="btn-secondary" onClick={onEditManually}>
             Edit details
           </button>
-          <button type="button" className="scan-result-add" onClick={onAdd}>
-            Add to pantry
+          <button type="button" className="scan-result-add" onClick={onAdd} disabled={adding}>
+            {adding ? "Adding..." : "Add to pantry"}
           </button>
         </div>
       </div>

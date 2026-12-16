@@ -2,6 +2,7 @@ import PantryItem from "../models/PantryItem.js";
 import { estimateShelfLifeDays, expiryDateFromToday } from "../services/shelfLifeEstimator.js";
 import {
   buildBarcodeLookupResult,
+  findOpenFoodFactsProduct,
   findSavedBarcodeProduct,
   isValidBarcode,
   saveBarcodeProduct,
@@ -108,6 +109,7 @@ export const lookupBarcode = async (req, res, next) => {
     }
 
     let product = await findSavedBarcodeProduct(req.user._id, barcode);
+    let catalogUnavailable = false;
     if (!product) {
       const previousItem = await PantryItem.findOne({ user: req.user._id, barcode }).sort({ updatedAt: -1 });
       if (previousItem) {
@@ -119,7 +121,20 @@ export const lookupBarcode = async (req, res, next) => {
       }
     }
 
-    res.json(buildBarcodeLookupResult(barcode, product, req.body?.today));
+    if (!product) {
+      try {
+        product = await findOpenFoodFactsProduct(barcode);
+        if (product) await saveBarcodeProduct(req.user._id, { ...product, barcode });
+      } catch (catalogError) {
+        catalogUnavailable = true;
+        console.warn("OPEN FOOD FACTS LOOKUP ERROR:", catalogError.message);
+      }
+    }
+
+    res.json({
+      ...buildBarcodeLookupResult(barcode, product, req.body?.today),
+      ...(catalogUnavailable ? { catalogUnavailable: true } : {}),
+    });
   } catch (err) {
     next(err);
   }

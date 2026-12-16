@@ -24,6 +24,11 @@ const barcodeProductSchema = new mongoose.Schema(
       trim: true,
       lowercase: true,
     },
+    imageUrl: {
+      type: String,
+      default: "",
+      trim: true,
+    },
   },
   { timestamps: true }
 );
