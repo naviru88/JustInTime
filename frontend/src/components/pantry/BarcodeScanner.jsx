@@ -23,8 +23,6 @@ const HINTS = new Map([
       BarcodeFormat.CODE_93,
       BarcodeFormat.CODABAR,
       BarcodeFormat.ITF,
-      BarcodeFormat.RSS_14,
-      BarcodeFormat.RSS_EXPANDED,
     ],
   ],
 ]);
@@ -109,9 +107,7 @@ export default function BarcodeScanner({ onDetect, onDetectBatch, onClose }) {
       image.src = url;
       await loaded;
 
-      // Product photos are frequently downscaled by mobile pickers. Decode a
-      // large, high-contrast canvas first, then fall back to the original
-      // image for unusual formats.
+      // Product photos are frequently downscaled or have the barcode off-center.
       const maxDimension = 1800;
       const scale = Math.min(1, maxDimension / Math.max(image.naturalWidth, image.naturalHeight));
       const canvas = document.createElement("canvas");
@@ -119,33 +115,64 @@ export default function BarcodeScanner({ onDetect, onDetectBatch, onClose }) {
       canvas.height = Math.max(1, Math.round(image.naturalHeight * scale));
       const context = canvas.getContext("2d", { willReadFrequently: true });
       context.drawImage(image, 0, 0, canvas.width, canvas.height);
-      try {
-        const result = await getZxingReader().decodeFromCanvas(canvas);
-        return result.getText();
-      } catch (canvasError) {
-        if (!(canvasError instanceof NotFoundException)) throw canvasError;
-        try {
-          const result = await getZxingReader().decodeFromImageUrl(url);
-          return result.getText();
-        } catch (imageError) {
-          if (!(imageError instanceof NotFoundException)) throw imageError;
-        }
 
-        const rotatedCanvas = document.createElement("canvas");
-        rotatedCanvas.width = canvas.height;
-        rotatedCanvas.height = canvas.width;
-        const rotatedContext = rotatedCanvas.getContext("2d", { willReadFrequently: true });
-        rotatedContext.translate(rotatedCanvas.width / 2, rotatedCanvas.height / 2);
-        rotatedContext.rotate(Math.PI / 2);
-        rotatedContext.drawImage(canvas, -canvas.width / 2, -canvas.height / 2);
+      if (typeof globalThis.BarcodeDetector === "function") {
         try {
-          const result = await getZxingReader().decodeFromCanvas(rotatedCanvas);
-          return result.getText();
-        } catch (rotatedError) {
-          if (rotatedError instanceof NotFoundException) return null;
-          throw rotatedError;
+          const detector = new globalThis.BarcodeDetector();
+          const results = await detector.detect(canvas);
+          if (results.length) return results[0].rawValue;
+        } catch {
+          // Use ZXing when the browser API or image format is unsupported.
         }
       }
+
+      const reader = getZxingReader();
+      const candidates = [canvas];
+      for (const angle of [90, 180, 270]) {
+        const rotatedCanvas = document.createElement("canvas");
+        const sideways = angle === 90 || angle === 270;
+        rotatedCanvas.width = sideways ? canvas.height : canvas.width;
+        rotatedCanvas.height = sideways ? canvas.width : canvas.height;
+        const rotatedContext = rotatedCanvas.getContext("2d", { willReadFrequently: true });
+        rotatedContext.translate(rotatedCanvas.width / 2, rotatedCanvas.height / 2);
+        rotatedContext.rotate((angle * Math.PI) / 180);
+        rotatedContext.drawImage(canvas, -canvas.width / 2, -canvas.height / 2);
+        candidates.push(rotatedCanvas);
+      }
+
+      const tileWidth = Math.ceil(canvas.width * 0.65);
+      const tileHeight = Math.ceil(canvas.height * 0.65);
+      for (const x of [0, canvas.width - tileWidth]) {
+        for (const y of [0, canvas.height - tileHeight]) {
+          const tile = document.createElement("canvas");
+          const tileScale = Math.min(2, maxDimension / Math.max(tileWidth, tileHeight));
+          tile.width = Math.ceil(tileWidth * tileScale);
+          tile.height = Math.ceil(tileHeight * tileScale);
+          tile.getContext("2d", { willReadFrequently: true }).drawImage(
+            canvas,
+            x,
+            y,
+            tileWidth,
+            tileHeight,
+            0,
+            0,
+            tile.width,
+            tile.height
+          );
+          candidates.push(tile);
+        }
+      }
+
+      for (const candidate of candidates) {
+        try {
+          const result = await reader.decodeFromCanvas(candidate);
+          return result.getText();
+        } catch (error) {
+          if (!(error instanceof NotFoundException)) throw error;
+        }
+      }
+
+      return null;
     } catch (err) {
       if (err instanceof NotFoundException) return null;
       throw err;
