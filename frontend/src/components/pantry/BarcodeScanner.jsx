@@ -19,6 +19,12 @@ const HINTS = new Map([
       BarcodeFormat.UPC_A,
       BarcodeFormat.UPC_E,
       BarcodeFormat.CODE_128,
+      BarcodeFormat.CODE_39,
+      BarcodeFormat.CODE_93,
+      BarcodeFormat.CODABAR,
+      BarcodeFormat.ITF,
+      BarcodeFormat.RSS_14,
+      BarcodeFormat.RSS_EXPANDED,
     ],
   ],
 ]);
@@ -118,8 +124,27 @@ export default function BarcodeScanner({ onDetect, onDetectBatch, onClose }) {
         return result.getText();
       } catch (canvasError) {
         if (!(canvasError instanceof NotFoundException)) throw canvasError;
-        const result = await getZxingReader().decodeFromImageUrl(url);
-        return result.getText();
+        try {
+          const result = await getZxingReader().decodeFromImageUrl(url);
+          return result.getText();
+        } catch (imageError) {
+          if (!(imageError instanceof NotFoundException)) throw imageError;
+        }
+
+        const rotatedCanvas = document.createElement("canvas");
+        rotatedCanvas.width = canvas.height;
+        rotatedCanvas.height = canvas.width;
+        const rotatedContext = rotatedCanvas.getContext("2d", { willReadFrequently: true });
+        rotatedContext.translate(rotatedCanvas.width / 2, rotatedCanvas.height / 2);
+        rotatedContext.rotate(Math.PI / 2);
+        rotatedContext.drawImage(canvas, -canvas.width / 2, -canvas.height / 2);
+        try {
+          const result = await getZxingReader().decodeFromCanvas(rotatedCanvas);
+          return result.getText();
+        } catch (rotatedError) {
+          if (rotatedError instanceof NotFoundException) return null;
+          throw rotatedError;
+        }
       }
     } catch (err) {
       if (err instanceof NotFoundException) return null;
@@ -144,6 +169,7 @@ export default function BarcodeScanner({ onDetect, onDetectBatch, onClose }) {
     try {
       const codes = [];
       let unreadable = 0;
+      let imageReadFailed = false;
       for (const file of files) {
         try {
           const code = await decodePhoto(file);
@@ -151,6 +177,7 @@ export default function BarcodeScanner({ onDetect, onDetectBatch, onClose }) {
           else unreadable += 1;
         } catch {
           unreadable += 1;
+          imageReadFailed = true;
         }
       }
 
@@ -159,11 +186,17 @@ export default function BarcodeScanner({ onDetect, onDetectBatch, onClose }) {
           detectedRef.current = true;
           controlsRef.current?.stop();
           onDetectRef.current(codes[0]);
+        } else if (imageReadFailed) {
+          setPhotoDecoding({ error: "Couldn't read that photo. Try a different image file." });
         } else {
           setPhotoDecoding({ error: "Couldn't find a barcode in that photo. Try a clearer, closer shot." });
         }
       } else if (codes.length === 0) {
-        setPhotoDecoding({ error: "Couldn't find a barcode in any of those photos." });
+        setPhotoDecoding({
+          error: imageReadFailed
+            ? "Couldn't read one or more photos. Try different image files."
+            : "Couldn't find a barcode in any of those photos.",
+        });
       } else {
         detectedRef.current = true;
         controlsRef.current?.stop();
