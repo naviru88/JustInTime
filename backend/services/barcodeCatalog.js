@@ -36,6 +36,7 @@ export const findOpenFoodFactsProduct = async (barcode, fetchImpl = fetch) => {
         signal: controller.signal,
       }
     );
+    if (response.status === 404 || response.status === 410) return null;
     if (!response.ok) throw new Error(`Open Food Facts returned ${response.status}`);
     return normalizeOpenFoodFactsProduct(await response.json());
   } finally {
@@ -52,6 +53,7 @@ export const findUPCItemDBProduct = async (barcode, fetchImpl = fetch) => {
       `https://api.upcitemdb.com/prod/trial/lookup?upc=${encodeURIComponent(barcode)}`,
       { signal: controller.signal }
     );
+    if (response.status === 404 || response.status === 410) return null;
     if (!response.ok) throw new Error(`UPCitemdb returned ${response.status}`);
 
     const data = await response.json();

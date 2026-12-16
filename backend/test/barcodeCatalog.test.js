@@ -5,6 +5,7 @@ import {
   isValidBarcode,
   normalizeOpenFoodFactsProduct,
   findUPCItemDBProduct,
+  findOpenFoodFactsProduct,
 } from "../services/barcodeCatalog.js";
 
 test("accepts supported UPC and EAN barcode lengths only", () => {
@@ -100,4 +101,46 @@ test("UPCitemdb products are normalized for pantry lookup", async () => {
 
   const emptyFetch = async () => ({ ok: true, json: async () => ({ items: [] }) });
   assert.equal(await findUPCItemDBProduct("123456789012", emptyFetch), null);
+});
+
+test("Open Food Facts product lookup regression coverage", async () => {
+  const mockFetch = async () => ({
+    ok: true,
+    status: 200,
+    json: async () => ({
+      status: 1,
+      product: {
+        product_name: "Example Oat Drink",
+        product_name_en: "Oat Drink",
+        categories_tags: ["en:plant-based-foods", "en:beverages"],
+        image_front_small_url: "https://images.example.test/oat-drink.jpg",
+      },
+    }),
+  });
+
+  assert.deepEqual(await findOpenFoodFactsProduct("123456789012", mockFetch), {
+    name: "Oat Drink",
+    category: "plant based foods, beverages",
+    imageUrl: "https://images.example.test/oat-drink.jpg",
+  });
+
+  const notFoundFetch = async () => ({ ok: true, status: 200, json: async () => ({ status: 0 }) });
+  assert.equal(await findOpenFoodFactsProduct("123456789012", notFoundFetch), null);
+
+  const errorFetch = async () => ({ ok: false, status: 503 });
+  await assert.rejects(
+    () => findOpenFoodFactsProduct("123456789012", errorFetch),
+    /Open Food Facts returned 503/
+  );
+});
+
+test("catalog 404 responses are misses, while 503 remains an outage", async () => {
+  const missingFetch = async () => ({ ok: false, status: 404, json: async () => ({}) });
+  assert.equal(await findOpenFoodFactsProduct("4792029000210", missingFetch), null);
+
+  const outageFetch = async () => ({ ok: false, status: 503, json: async () => ({}) });
+  await assert.rejects(
+    () => findOpenFoodFactsProduct("4792029000210", outageFetch),
+    /Open Food Facts returned 503/
+  );
 });
