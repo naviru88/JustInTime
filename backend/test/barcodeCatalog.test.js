@@ -4,6 +4,7 @@ import {
   buildBarcodeLookupResult,
   isValidBarcode,
   normalizeOpenFoodFactsProduct,
+  findUPCItemDBProduct,
 } from "../services/barcodeCatalog.js";
 
 test("accepts supported UPC and EAN barcode lengths only", () => {
@@ -77,4 +78,26 @@ test("saved products return details and a category-based expiry estimate", () =>
     expiryDateEstimated: true,
     category: "canned food",
   });
+});
+
+test("UPCitemdb products are normalized for pantry lookup", async () => {
+  const mockFetch = async () => ({
+    ok: true,
+    json: async () => ({
+      items: [{
+        title: "Example Oat Drink",
+        category: "Plant-Based Foods>Beverages",
+        images: ["https://images.example.test/oat-drink.jpg"],
+      }],
+    }),
+  });
+
+  assert.deepEqual(await findUPCItemDBProduct("123456789012", mockFetch), {
+    name: "Example Oat Drink",
+    category: "Plant-Based Foods, Beverages",
+    imageUrl: "https://images.example.test/oat-drink.jpg",
+  });
+
+  const emptyFetch = async () => ({ ok: true, json: async () => ({ items: [] }) });
+  assert.equal(await findUPCItemDBProduct("123456789012", emptyFetch), null);
 });

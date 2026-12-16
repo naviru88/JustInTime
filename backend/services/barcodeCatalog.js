@@ -43,6 +43,31 @@ export const findOpenFoodFactsProduct = async (barcode, fetchImpl = fetch) => {
   }
 };
 
+export const findUPCItemDBProduct = async (barcode, fetchImpl = fetch) => {
+  const controller = new AbortController();
+  const timeout = setTimeout(() => controller.abort(), 5000);
+
+  try {
+    const response = await fetchImpl(
+      `https://api.upcitemdb.com/prod/trial/lookup?upc=${encodeURIComponent(barcode)}`,
+      { signal: controller.signal }
+    );
+    if (!response.ok) throw new Error(`UPCitemdb returned ${response.status}`);
+
+    const data = await response.json();
+    const product = data.items?.[0];
+    if (!product?.title) return null;
+
+    return {
+      name: product.title.trim(),
+      category: typeof product.category === "string" ? product.category.replace(/>/g, ", ").trim() : "",
+      imageUrl: Array.isArray(product.images) && product.images.length > 0 ? product.images[0] : "",
+    };
+  } finally {
+    clearTimeout(timeout);
+  }
+};
+
 export const buildBarcodeLookupResult = (barcode, product, today) => {
   if (!product) return { found: false, barcode };
 

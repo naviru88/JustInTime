@@ -4,6 +4,7 @@ import {
   buildBarcodeLookupResult,
   findOpenFoodFactsProduct,
   findSavedBarcodeProduct,
+  findUPCItemDBProduct,
   isValidBarcode,
   saveBarcodeProduct,
 } from "../services/barcodeCatalog.js";
@@ -128,6 +129,16 @@ export const lookupBarcode = async (req, res, next) => {
       } catch (catalogError) {
         catalogUnavailable = true;
         console.warn("OPEN FOOD FACTS LOOKUP ERROR:", catalogError.message);
+      }
+    }
+
+    if (!product) {
+      try {
+        product = await findUPCItemDBProduct(barcode);
+        if (product) await saveBarcodeProduct(req.user._id, { ...product, barcode });
+      } catch (catalogError) {
+        catalogUnavailable = true;
+        console.warn("UPCITEMDB LOOKUP ERROR:", catalogError.message);
       }
     }
 
