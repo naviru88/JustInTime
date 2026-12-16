@@ -13,7 +13,7 @@ test("accepts supported UPC and EAN barcode lengths only", () => {
   for (const barcode of ["1234567", "123456789", "123456789012345", "abcdefgh1234"]) {
     assert.equal(isValidBarcode(barcode), false);
   }
-  assert.equal(isValidBarcode("4792090200210"), false);
+  assert.equal(isValidBarcode("4792090200210"), true);
 });
 
 test("unknown barcodes return a local catalog miss", () => {

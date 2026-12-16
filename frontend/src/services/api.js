@@ -47,42 +47,56 @@ const localToday = () => {
 
 const lookupOpenFoodFacts = async (barcode) => {
   const fields = "product_name,product_name_en,generic_name,generic_name_en,categories_tags,image_front_small_url";
-  const response = await fetch(
-    `https://world.openfoodfacts.org/api/v2/product/${encodeURIComponent(barcode)}.json?fields=${fields}`
-  );
-  if (!response.ok) return null;
+  const controller = new AbortController();
+  const timeout = setTimeout(() => controller.abort(), 8000);
 
-  const data = await response.json();
-  if (data.status !== 1 || !data.product) return null;
+  try {
+    const response = await fetch(
+      `https://world.openfoodfacts.org/api/v2/product/${encodeURIComponent(barcode)}.json?fields=${fields}`,
+      { signal: controller.signal }
+    );
+    if (!response.ok) return null;
 
-  const product = data.product;
-  const name = [product.product_name_en, product.product_name, product.generic_name_en, product.generic_name]
-    .find((value) => typeof value === "string" && value.trim());
-  if (!name) return null;
+    const data = await response.json();
+    if (data.status !== 1 || !data.product) return null;
 
-  const categories = Array.isArray(product.categories_tags)
-    ? product.categories_tags.map((tag) => tag.replace(/^[a-z]{2,3}:/i, "").replaceAll("-", " "))
-    : [];
+    const product = data.product;
+    const name = [product.product_name_en, product.product_name, product.generic_name_en, product.generic_name]
+      .find((value) => typeof value === "string" && value.trim());
+    if (!name) return null;
 
-  return {
-    found: true,
-    barcode,
-    name: name.trim(),
-    quantity: 1,
-    unit: product.quantity || "",
-    expiryDate: null,
-    expiryDateEstimated: false,
-    category: categories.join(", ") || "pantry",
-    imageUrl: product.image_front_small_url || "",
-  };
+    const categories = Array.isArray(product.categories_tags)
+      ? product.categories_tags.map((tag) => tag.replace(/^[a-z]{2,3}:/i, "").replaceAll("-", " "))
+      : [];
+
+    return {
+      found: true,
+      barcode,
+      name: name.trim(),
+      quantity: 1,
+      unit: product.quantity || "",
+      expiryDate: null,
+      expiryDateEstimated: false,
+      category: categories.join(", ") || "pantry",
+      imageUrl: product.image_front_small_url || "",
+    };
+  } finally {
+    clearTimeout(timeout);
+  }
 };
 
 export const lookupBarcode = async (barcode) => {
-  const result = await api.post("/food/barcode", { barcode, today: localToday() }).then((r) => r.data);
-  if (!result.catalogUnavailable) return result;
+  let result;
+  try {
+    result = await api.post("/food/barcode", { barcode, today: localToday() }).then((r) => r.data);
+    if (!result.catalogUnavailable) return result;
+  } catch (error) {
+    if (error.response?.status === 401) throw error;
+  }
 
   try {
-    return (await lookupOpenFoodFacts(barcode)) || result;
+    const onlineResult = await lookupOpenFoodFacts(barcode);
+    return onlineResult || result;
   } catch {
     return result;
   }
