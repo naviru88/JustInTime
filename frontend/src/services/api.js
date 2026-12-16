@@ -45,8 +45,48 @@ const localToday = () => {
   return `${year}-${month}-${day}`;
 };
 
-export const lookupBarcode = (barcode) =>
-  api.post("/food/barcode", { barcode, today: localToday() }).then((r) => r.data);
+const lookupOpenFoodFacts = async (barcode) => {
+  const fields = "product_name,product_name_en,generic_name,generic_name_en,categories_tags,image_front_small_url";
+  const response = await fetch(
+    `https://world.openfoodfacts.org/api/v2/product/${encodeURIComponent(barcode)}.json?fields=${fields}`
+  );
+  if (!response.ok) return null;
+
+  const data = await response.json();
+  if (data.status !== 1 || !data.product) return null;
+
+  const product = data.product;
+  const name = [product.product_name_en, product.product_name, product.generic_name_en, product.generic_name]
+    .find((value) => typeof value === "string" && value.trim());
+  if (!name) return null;
+
+  const categories = Array.isArray(product.categories_tags)
+    ? product.categories_tags.map((tag) => tag.replace(/^[a-z]{2,3}:/i, "").replaceAll("-", " "))
+    : [];
+
+  return {
+    found: true,
+    barcode,
+    name: name.trim(),
+    quantity: 1,
+    unit: product.quantity || "",
+    expiryDate: null,
+    expiryDateEstimated: false,
+    category: categories.join(", ") || "pantry",
+    imageUrl: product.image_front_small_url || "",
+  };
+};
+
+export const lookupBarcode = async (barcode) => {
+  const result = await api.post("/food/barcode", { barcode, today: localToday() }).then((r) => r.data);
+  if (!result.catalogUnavailable) return result;
+
+  try {
+    return (await lookupOpenFoodFacts(barcode)) || result;
+  } catch {
+    return result;
+  }
+};
 
 const MAX_PHOTO_BATCH_BYTES = 3.5 * 1024 * 1024;
 const MAX_INPUT_PHOTO_BYTES = 20 * 1024 * 1024;
