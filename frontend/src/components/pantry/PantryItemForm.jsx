@@ -276,9 +276,9 @@ export default function PantryItemForm({ onAdd, onBarcodeBatch, onPhotoScan }) {
       {lookupStatus && (
         <p className={`scan-status scan-status-${lookupStatus}`}>
           {lookupStatus === "loading" && "Looking up product details..."}
-          {lookupStatus === "invalid" && `Barcode ${barcode} failed its check digit. Try scanning it again or enter the number manually.`}
-          {lookupStatus === "not-found" && `No product details found for barcode ${barcode}. Enter its details once to remember it.`}
-          {lookupStatus === "catalog-unavailable" && "The product catalog couldn't be reached. You can enter the details now and scan it again later."}
+          {lookupStatus === "invalid" && `Barcode ${barcode} isn't a supported numeric barcode length. Try scanning it again or enter a valid number manually.`}
+          {lookupStatus === "not-found" && `Barcode ${barcode} wasn't found in the available online catalogs. Enter its details once to remember it.`}
+          {lookupStatus === "catalog-unavailable" && "The available catalogs couldn't confirm this barcode. You can enter the details now and save it for future scans."}
           {lookupStatus === "error" &&
             "Couldn't look up this product. The scan is kept; you can enter its details manually."}
         </p>

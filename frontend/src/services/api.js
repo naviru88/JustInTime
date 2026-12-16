@@ -85,20 +85,56 @@ const lookupOpenFoodFacts = async (barcode) => {
   }
 };
 
+const lookupUPCItemDB = async (barcode) => {
+  const controller = new AbortController();
+  const timeout = setTimeout(() => controller.abort(), 8000);
+
+  try {
+    const response = await fetch(
+      `https://api.upcitemdb.com/prod/trial/lookup?upc=${encodeURIComponent(barcode)}`,
+      { signal: controller.signal }
+    );
+    if (!response.ok) return null;
+
+    const data = await response.json();
+    const product = data.items?.[0];
+    if (!product?.title) return null;
+
+    return {
+      found: true,
+      barcode,
+      name: product.title.trim(),
+      quantity: 1,
+      unit: "",
+      expiryDate: null,
+      expiryDateEstimated: false,
+      category: product.category?.replace(/>/g, ", ").trim() || "pantry",
+      imageUrl: product.images?.[0] || "",
+    };
+  } finally {
+    clearTimeout(timeout);
+  }
+};
+
 export const lookupBarcode = async (barcode) => {
-  let result;
+  let result = null;
   try {
     result = await api.post("/food/barcode", { barcode, today: localToday() }).then((r) => r.data);
-    if (!result.catalogUnavailable) return result;
+    if (result.found || !result.catalogUnavailable) return result;
   } catch (error) {
     if (error.response?.status === 401) throw error;
   }
 
   try {
-    const onlineResult = await lookupOpenFoodFacts(barcode);
-    return onlineResult || result;
+    const openFoodFactsResult = await lookupOpenFoodFacts(barcode);
+    if (openFoodFactsResult) return openFoodFactsResult;
+
+    const upcResult = await lookupUPCItemDB(barcode);
+    if (upcResult) return upcResult;
+
+    return result || { found: false, barcode, catalogUnavailable: false };
   } catch {
-    return result;
+    return result || { found: false, barcode, catalogUnavailable: false };
   }
 };
 
